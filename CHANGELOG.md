@@ -4,6 +4,31 @@ Notable changes to this library, newest first. Versions are git tags; this file 
 for whoever bumps the dependency — what changed, and what it means for code that already
 uses it.
 
+## v0.17.0
+
+**Requires Go 1.27.5** (was 1.27.4) **and brings Azugo v0.52.** No source change in this library.
+
+### Changed
+
+- **Azugo v0.52.1, Azugo Core v0.52.1 and fasthttp v1.83.0**, with the remaining dependency graph refreshed
+  (`github.com/redis/go-redis/v9` v9.24.1, `golang.org/x/crypto` v0.61.0, miniredis v2.41.0 for the tests). A service
+  that takes this version inherits Azugo v0.52, so read what it changes for the service:
+  - **Cookies are secure by default.** Every `ctx.Cookie.Set` and `Clear` without the new `azugo.CookieInsecure()`
+    gets HttpOnly, SameSite=Lax (unless an option sets it), an empty Domain, and, when the request is TLS or the app is
+    not in development, Secure and a `__Host-` (root path) or `__Secure-` (scoped path) name prefix; HttpOnly, Domain,
+    Path and Secure cannot be loosened by an option. A cookie a browser script must read needs `CookieInsecure()`.
+    `azugo.CookieDefaultSecurity()` is removed, so the build stops where it is called. `ctx.Cookie.Get` reads exactly
+    the name `Set` writes and no longer falls back to another prefix variant.
+  - **A request context after its request ends:** `Value()` and `Deadline()` answer nothing, and `Err()` stays
+    `context.Canceled` once `Done()` has closed (the panic `context: internal error: missing cancel error` is gone).
+  - **Forwarded headers are read from the right:** only the values of the `REVERSE_PROXY_LIMIT` nearest proxies
+    (default 1) count, and `REVERSE_PROXY_LIMIT=0` now means none. A trusted proxy's `X-Forwarded-Prefix` goes before
+    the base path in `BasePath()`, `BaseURL()`, redirects and default cookie paths.
+  - **New:** `ctx.IsSameOrigin()`, `ctx.IsCrossOrigin()` and `middleware.CrossOriginProtection`.
+  - **fasthttp v1.83.0** (Azugo itself is built on v1.81.0) is a security release: received request trailers are no
+    longer read as headers, a form body is parsed only under the exact `application/x-www-form-urlencoded` media type,
+    secure error messages carry no request data, and an HTTPS-to-HTTP redirect drops credentials.
+
 ## v0.16.0
 
 **Requires Go 1.27.4** (was 1.27.3) **and brings Azugo v0.50.** No source change in this library.
