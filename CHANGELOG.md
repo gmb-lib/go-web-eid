@@ -4,6 +4,24 @@ Notable changes to this library, newest first. Versions are git tags; this file 
 for whoever bumps the dependency — what changed, and what it means for code that already
 uses it.
 
+## v0.18.0
+
+**Brings Azugo v0.53.** No source change in this library.
+
+### Changed
+
+- **Azugo v0.53.0 and Azugo Core v0.52.2**, with the remaining dependency graph refreshed (`valkey-go` v1.0.81,
+  `golang.org/x/crypto` v0.62.0). A service that takes this version inherits them:
+  - **A proxy listed by address stays trusted** after the real-address middleware: `ctx.IsTrustedProxy()` judges the
+    connection's peer, no longer the client address taken from the headers, so with `REVERSE_PROXY_TRUSTED_IPS` as an
+    address list `IsTLS()`, `Host()` and the forwarded prefix now work (they were ignored). Code that rewrites the remote
+    address uses `ctx.SetRemoteAddr`, which keeps the peer.
+  - **`ctx.JSON` writes into a pooled buffer** that is taken back once the response is written: do not keep
+    `ctx.Response().Body()` past that; copy what must outlive the request.
+  - **`ctx.Accepts` and `ctx.AcceptsExplicit` honour `q` weights:** the most specific range decides, and one with `q=0`
+    is refused.
+  - **New:** `ctx.SetTraceContext`, `ctx.TraceID()` and `ctx.SpanID()`.
+
 ## v0.17.0
 
 **Requires Go 1.27.5** (was 1.27.4) **and brings Azugo v0.52.** No source change in this library.
