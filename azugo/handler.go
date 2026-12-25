@@ -205,6 +205,13 @@ func (h *Handler) ReloadTrust() (int, error) {
 	return len(cas), nil
 }
 
+// TrustedCount returns how many CA certificates are trusted now. It is zero
+// only under WithRuntimeTrust before the first successful load; every
+// certificate check fails while it is.
+func (h *Handler) TrustedCount() int {
+	return len(h.trust.Intermediates())
+}
+
 // emptyTrustSource reports whether loading trust material failed only because
 // there was nothing there yet: a missing path or a source without a single
 // certificate.

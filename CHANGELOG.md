@@ -4,6 +4,22 @@ Notable changes to this library, newest first. Versions are git tags; this file 
 for whoever bumps the dependency — what changed, and what it means for code that already
 uses it.
 
+## v0.19.0
+
+**The card holder is no longer the request's user.**
+
+### Changed
+
+- **`POST /auth/login` and `POST /auth/validate` leave `ctx.User()` alone.** They used to replace it with the card
+  holder, with the national identity code as its ID, and Azugo then wrote that code as `user.id` into every later log
+  line of the request. Code that read `ctx.User()` after these handlers (the ID, `given_name`, `family_name`, `name`)
+  reads `webeidazugo.SubjectFromContext(ctx)` instead. The response bodies do not change.
+
+### Added
+
+- `webeidazugo.SubjectFromContext(ctx)`: the validated subject of the current request.
+- `(*webeidazugo.Handler).TrustedCount()`: how many CA certificates are trusted now.
+
 ## v0.18.0
 
 **Brings Azugo v0.53.** No source change in this library.

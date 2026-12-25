@@ -4,8 +4,6 @@ import (
 	"encoding/base64"
 
 	"azugo.io/azugo"
-	"azugo.io/azugo/token"
-	"azugo.io/azugo/user"
 
 	"github.com/gmb-lib/go-web-eid/assertion"
 	"github.com/gmb-lib/go-web-eid/certificate"
@@ -74,7 +72,8 @@ func (h *Handler) challenge(ctx *azugo.Context) {
 	ctx.JSON(ChallengeResponse{Nonce: nonce.Base64EncodedNonce})
 }
 
-// login validates the authentication token and establishes the user.
+// login validates the authentication token and records the card holder on the
+// request (see SubjectFromContext).
 //
 // @operationId WebEidLogin
 // @title Validate authentication token
@@ -107,12 +106,7 @@ func (h *Handler) login(ctx *azugo.Context) {
 	}
 
 	subject := subjectFromCertificate(cert)
-	ctx.SetUser(user.New(map[string]token.ClaimStrings{
-		"sub":         {subject.IDCode},
-		"given_name":  {subject.GivenName},
-		"family_name": {subject.Surname},
-		"name":        {certificate.TitleCase(subject.GivenName + " " + subject.Surname)},
-	}))
+	setSubject(ctx, subject)
 
 	// When configured as the external Web eID service, return a signed identity
 	// assertion the consuming Auth service verifies and maps. Otherwise return
@@ -166,12 +160,7 @@ func (h *Handler) validate(ctx *azugo.Context) {
 	}
 
 	subject := subjectFromCertificate(cert)
-	ctx.SetUser(user.New(map[string]token.ClaimStrings{
-		"sub":         {subject.IDCode},
-		"given_name":  {subject.GivenName},
-		"family_name": {subject.Surname},
-		"name":        {certificate.TitleCase(subject.GivenName + " " + subject.Surname)},
-	}))
+	setSubject(ctx, subject)
 
 	if h.assertionIssuer != nil {
 		tok, err := h.assertionIssuer.Issue(assertion.Subject{

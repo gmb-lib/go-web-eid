@@ -116,6 +116,10 @@ _ = h.Bind(router) // registers the endpoints below
 | `POST /sign/certificate` | validate the signing certificate, negotiate algorithm/hash |
 | `POST /sign/finalize` | return the card's signed digest + auth certificate to the caller |
 
+After `/auth/login` or `/auth/validate`, middleware that wraps the handlers reads the card
+holder with `webeidazugo.SubjectFromContext(ctx)`. The holder is not made the request's
+user, so the national identity code never lands in the request's log lines.
+
 Each route runs behind the `EnsureSession` pre-auth cookie middleware (HttpOnly,
 Secure, SameSite=Strict). Enable CSRF protection on the `POST` routes in your
 application.
