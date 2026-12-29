@@ -24,7 +24,7 @@ negotiation, digest relay, auth-certificate surfacing). **As of v0.9.0 also
 "verified finalize"** — optional signature-value verification
 (`signing.VerifySignatureValue`) + authentication↔signing **identity binding**
 (`certificate.CheckSameNaturalPerson`, `certificate/policy.go`) + an OCSP
-responder allowlist; `/sign/finalize` returns `sigVerified`/`identityBound` when
+responder allowlist; `/sign/finalize` returns `signatureVerified`/`identityBound` when
 given `digest`+`signingCertificate`. ECDSA signature bytes are still surfaced as
 raw P1363 (no DER re-encoding).
 
@@ -96,7 +96,7 @@ option to allow starting on an empty or missing trust source.
 import webeidazugo "github.com/gmb-lib/go-web-eid/azugo"
 
 cfg := &webeidazugo.Configuration{
-    Origin:                "https://example.org",
+    Origins:               []string{"https://example.org"},
     TrustedCACertsPath:    "/etc/webeid/cacerts",
     NonceTTL:              5 * time.Minute,
     OCSPEnabled:           true,
@@ -144,6 +144,14 @@ application.
   checked with OCSP; the `unverifiedCertificate` is never trusted before validation.
 - Standard-library crypto only; no cgo.
 - HTTPS-only origin; the extension also enforces this client-side.
+
+An OCSP answer is accepted only when it is about the certificate asked for (serial number and
+issuer), is fresh, and is signed by the issuer or by a certificate the issuer signed for OCSP
+signing (extended key usage `OCSPSigning`) that is valid now. A designated service with a named
+`ResponderCertificate` must sign with that very certificate. A nonce in the answer must be the one
+sent. An answer with no nonce at all is accepted, because not every responder returns it; what
+bounds its replay is its age: `AllowedResponseTimeSkew` plus `MaxResponseThisUpdateAge`, 17 minutes
+by default. The default transport does not follow redirects.
 
 ## Contributing
 

@@ -4,6 +4,38 @@ Notable changes to this library, newest first. Versions are git tags; this file 
 for whoever bumps the dependency — what changed, and what it means for code that already
 uses it.
 
+## v0.20.0
+
+**The revocation check accepts fewer answers. A responder that signs with a certificate not made for OCSP signing, or
+that redirects, now fails a sign-in.**
+
+### Changed
+
+- **Refused now, accepted before** (as `ErrOCSPRequestFailed`):
+  - an answer about another serial number, or naming another issuer (name hash or key hash);
+  - a nonce in the answer's `responseExtensions` that is not the one sent;
+  - a signer certificate sent in the answer without the `OCSPSigning` extended key usage (`anyExtendedKeyUsage` does
+    not count), or outside its validity (with `AllowedResponseTimeSkew`);
+  - with a named `ResponderCertificate`: an answer signed by any other certificate, including one the named one issued;
+  - an answer longer than 32 KiB (it was cut at 1 MiB): `ocsp.HTTPClient` refuses it before anything in it is verified;
+  - an HTTP redirect: `ocsp.HTTPClient` no longer follows one. A `Client` of your own decides for itself.
+- **The request's nonce is a DER `OCTET STRING`** holding the 16 random bytes, as RFC 9654 has it; it was sent raw.
+- **Accepted now, refused before:** an answer with several entries (the one about the certificate is read), an issuer
+  that is not self-signed and sends its own certificate, and a named responder that sends its own certificate when
+  that certificate was issued by an authority.
+
+### Fixed
+
+- **Azugo: `WithOCSPTransport` reaches the sign-in check too.** It reached only the check of a signing certificate, so
+  sign-in requests to the responder now go through your transport.
+
+### Before you bump
+
+- Check that your responder signs with the issuer's key or with a certificate carrying `OCSPSigning` (or set it as
+  `ResponderCertificate`), and that its URL answers without a redirect.
+- A responder that returns the nonce some other way than as sent is refused; list it in `NonceDisabledURLs`
+  (`WEBEID_OCSP_NONCE_DISABLED_URLS`; for a designated service `NonceDisabled`).
+
 ## v0.19.0
 
 **The card holder is no longer the request's user.**

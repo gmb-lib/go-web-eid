@@ -55,7 +55,7 @@ something other than what the cardholder was shown. The classes that matter most
 - The signing flow relaying a digest that does not belong to the document the operation was started
   for, or negotiating an algorithm or hash weaker than the one that was agreed.
 - A signing certificate accepted that is not the one the operation was started for.
-- `sigVerified` or `identityBound` reported true when the signature value does not verify, or when
+- `signatureVerified` or `identityBound` reported true when the signature value does not verify, or when
   the authentication and signing certificates are not the same natural person. A false *true* here
   is worse than an error, because a caller stops checking.
 - The Azugo endpoints exposing more than the flow needs — a certificate, nonce, digest or token

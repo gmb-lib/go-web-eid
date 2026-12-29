@@ -91,10 +91,11 @@ func WithRuntimeTrust() Option {
 }
 
 // WithOCSPTransport injects a custom http.RoundTripper for OCSP responder
-// requests — e.g. an OpenTelemetry-instrumented transport supplied by the
-// hosting service so OCSP exchanges appear as client spans. Only used when OCSP
-// is enabled. Keeps this library dependency-pure: it takes a stdlib
-// RoundTripper, never a tracing package.
+// requests, both at sign-in and for a signing certificate — e.g. an
+// OpenTelemetry-instrumented transport supplied by the hosting service so OCSP
+// exchanges appear as client spans. Only used when OCSP is enabled. Keeps this
+// library dependency-pure: it takes a stdlib RoundTripper, never a tracing
+// package.
 func WithOCSPTransport(rt http.RoundTripper) Option {
 	return func(h *Handler) {
 		h.ocspTransport = rt
@@ -138,7 +139,7 @@ func New(cfg *Configuration, opts ...Option) (*Handler, error) {
 	}
 	h.trust = trust
 
-	validator, err := buildValidator(cfg, trust)
+	validator, err := buildValidator(cfg, trust, h.ocspTransport)
 	if err != nil {
 		return nil, err
 	}
@@ -220,14 +221,17 @@ func emptyTrustSource(err error) bool {
 }
 
 // buildValidator constructs the auth-token validator from configuration,
-// verifying against the shared trust store.
-func buildValidator(cfg *Configuration, trust *certificate.TrustStore) (webeid.AuthTokenValidator, error) {
+// verifying against the shared trust store. ocspTransport may be nil.
+func buildValidator(cfg *Configuration, trust *certificate.TrustStore, ocspTransport http.RoundTripper) (webeid.AuthTokenValidator, error) {
 	b := webeid.NewAuthTokenValidatorBuilder().
 		WithSiteOrigins(cfg.Origins...).
 		WithTrustStore(trust).
 		WithOcspRequestTimeout(cfg.OCSPRequestTimeout).
 		WithNonceDisabledOcspUrls(cfg.OCSPNonceDisabledURLs...).
 		WithAllowedOcspResponderURLs(cfg.OCSPAllowedResponderURLs...)
+	if ocspTransport != nil {
+		b.WithOcspClient(&ocsp.HTTPClient{Transport: ocspTransport})
+	}
 	if cfg.AllowInsecureLocalhost {
 		b.WithAllowInsecureLocalhostOrigin()
 	}
