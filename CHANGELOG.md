@@ -34,6 +34,9 @@ that redirects, now fails a sign-in. `WithNonceTTL` on the nonce generator's bui
 
 - **Azugo: `WithOCSPTransport` reaches the sign-in check too.** It reached only the check of a signing certificate, so
   sign-in requests to the responder now go through your transport.
+- **Azugo: a second challenge no longer outlives the session cookie.** The cookie was set only when the browser had
+  none, so a sign-in with a challenge asked for late in its life could find no challenge. `GET /auth/challenge` now
+  sets it again, for the same session and with its whole lifetime. There is nothing to change on your side.
 
 ### Before you bump
 

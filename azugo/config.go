@@ -23,7 +23,7 @@ type Configuration struct {
 	TrustedCACertsPath string `mapstructure:"trusted_ca_certs_path" validate:"required"`
 	// NonceTTL is the challenge-nonce lifetime. The default store is built with
 	// it, POST /auth/login refuses an older nonce, and the session cookie lasts
-	// as long. A store of your own (WithNonceStore) is given its lifetime when
+	// as long, counted anew from each challenge. A store of your own (WithNonceStore) is given its lifetime when
 	// you build it.
 	NonceTTL time.Duration `mapstructure:"nonce_ttl" validate:"required,gt=0"`
 	// OCSPEnabled toggles OCSP revocation checking.

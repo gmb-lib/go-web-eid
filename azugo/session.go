@@ -28,7 +28,9 @@ const sessionIDBytes = 32
 
 // EnsureSession returns middleware that establishes an anonymous, HttpOnly,
 // Secure, SameSite=Strict pre-auth session cookie holding an opaque session ID.
-// The ID binds the challenge nonce to the browser it was issued to.
+// The ID binds the challenge nonce to the browser it was issued to. The
+// middleware sets the cookie only when the request carries none; the challenge
+// route sets it again with each challenge.
 //
 // When Configuration.EnforceHostHeader is set (the default) it additionally
 // rejects requests whose Host header does not match the configured Origin's

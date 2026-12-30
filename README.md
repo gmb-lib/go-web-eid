@@ -136,8 +136,9 @@ holder with `webeidazugo.SubjectFromContext(ctx)`. The holder is not made the re
 user, so the national identity code never lands in the request's log lines.
 
 Each route runs behind the `EnsureSession` pre-auth cookie middleware (HttpOnly,
-Secure, SameSite=Strict). Enable CSRF protection on the `POST` routes in your
-application.
+Secure, SameSite=Strict). The cookie lasts as long as a challenge; `/auth/challenge` sets it again,
+with the same session, each time it gives one out, and no other route renews it. Enable CSRF
+protection on the `POST` routes in your application.
 
 ## Configuration (environment variables)
 

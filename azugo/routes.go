@@ -56,7 +56,8 @@ func (h *Handler) jwks(ctx *azugo.Context) {
 	ctx.JSON(doc)
 }
 
-// challenge issues a fresh challenge nonce bound to the session.
+// challenge issues a fresh challenge nonce bound to the session and sets the
+// session cookie again, so that the cookie does not end before the challenge.
 //
 // @operationId WebEidChallenge
 // @title Issue challenge nonce
@@ -69,6 +70,12 @@ func (h *Handler) challenge(ctx *azugo.Context) {
 		ctx.Error(err)
 		return
 	}
+	sid, err := SessionKey(ctx)
+	if err != nil {
+		ctx.Error(err)
+		return
+	}
+	setSessionCookie(ctx, h.config.SessionCookieName, sid, h.config.NonceTTL)
 	ctx.JSON(ChallengeResponse{Nonce: nonce.Base64EncodedNonce})
 }
 
