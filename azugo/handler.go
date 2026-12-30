@@ -176,7 +176,6 @@ func New(cfg *Configuration, opts ...Option) (*Handler, error) {
 	// The generator binds to the (possibly overridden) store.
 	generator, err := webeid.NewChallengeNonceGeneratorBuilder().
 		WithChallengeNonceStore(h.store).
-		WithNonceTTL(cfg.NonceTTL).
 		Build()
 	if err != nil {
 		return nil, err

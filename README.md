@@ -59,7 +59,8 @@ validator, _ := webeid.NewAuthTokenValidatorBuilder().
     Build()                                            // OCSP on, Mobile-ID policies disallowed
 
 // Issue a challenge nonce per request.
-store := webeid.NewInMemoryStore(sessionKeyFunc, 5*time.Minute)
+const nonceTTL = 5 * time.Minute                       // the value of webeid.DefaultNonceTTL
+store := webeid.NewInMemoryStore(sessionKeyFunc, nonceTTL)
 gen, _ := webeid.NewChallengeNonceGeneratorBuilder().
     WithChallengeNonceStore(store).
     Build()
@@ -67,9 +68,23 @@ nonce, _ := gen.GenerateAndStoreNonce(ctx)
 
 // Later, validate the token returned by web-eid.js authenticate().
 token, _ := webeid.Parse(rawTokenJSON)
-stored, _ := store.GetAndRemove(ctx)                   // single-use
+stored, err := store.GetAndRemove(ctx)                 // single-use
+if err != nil {
+    return err                                         // no nonce, or already used
+}
+if stored.Expired(time.Now(), nonceTTL) {
+    return exceptions.ErrChallengeNonceExpired         // github.com/gmb-lib/go-web-eid/exceptions
+}
 cert, err := validator.Validate(ctx, token, stored.Base64EncodedNonce)
 ```
+
+The nonce lifetime belongs to the store and to whoever takes the nonce out of it; the generator
+only records when the nonce was issued. A store is built with the lifetime (the in-memory store
+drops older entries on the next `Put`, the `redisstore` one sets it as the key's expiry), and the
+sign-in code checks `ChallengeNonce.Expired` before it validates the token. In the Azugo
+integration `Configuration.NonceTTL` (`WEBEID_NONCE_TTL`) is used for the default store, for that
+check on `/auth/login` and for the session cookie; a store passed with `WithNonceStore` is built
+with its own. `/auth/validate` checks no age: there the service that issued the challenge does.
 
 The signed datagram is `hash(origin) ‖ hash(challenge)`, hashed again by the
 signature algorithm (the double-hash described in the specification). ECDSA

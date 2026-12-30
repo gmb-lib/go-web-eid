@@ -16,9 +16,10 @@ type SessionKeyFunc func(ctx context.Context) (string, error)
 // InMemoryStore is a thread-safe, in-process ChallengeNonceStore suitable for
 // single-instance deployments and tests. Each session holds at most one nonce.
 //
-// A background-free lazy sweep removes expired entries on access; callers that
-// need bounded memory under churn should prefer a TTL-aware external store
-// (e.g. Redis) for clustered deployments.
+// Expired entries are removed by a lazy sweep on Put, not in the background, so
+// GetAndRemove can still return an old nonce: check its age with
+// ChallengeNonce.Expired. Callers that need bounded memory under churn should
+// prefer a TTL-aware external store (e.g. Redis) for clustered deployments.
 type InMemoryStore struct {
 	sessionKey SessionKeyFunc
 	ttl        time.Duration
@@ -29,8 +30,8 @@ type InMemoryStore struct {
 }
 
 // NewInMemoryStore creates an InMemoryStore. The sessionKey function maps a
-// request context to its session identifier; ttl bounds nonce lifetime for the
-// lazy sweep.
+// request context to its session identifier; ttl is the nonce lifetime the
+// sweep applies (DefaultNonceTTL when zero or less).
 func NewInMemoryStore(sessionKey SessionKeyFunc, ttl time.Duration) *InMemoryStore {
 	if ttl <= 0 {
 		ttl = DefaultNonceTTL

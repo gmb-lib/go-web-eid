@@ -98,3 +98,23 @@ func TestRedisIntegrationKeyPrefix(t *testing.T) {
 	})))
 	qt.Check(t, qt.IsTrue(mr.Exists("custom:nonce:abc")))
 }
+
+// The Redis key lives for exactly the lifetime the store was built with.
+func TestRedisIntegrationLifetimeBoundary(t *testing.T) {
+	ctx := context.Background()
+
+	for _, ttl := range []time.Duration{90 * time.Second, 20 * time.Minute} {
+		s, mr := newMiniredisStore(t, "sess-ttl", ttl)
+		nonce := &webeid.ChallengeNonce{Base64EncodedNonce: "bm9uY2U", IssuedAt: time.Now()}
+
+		qt.Assert(t, qt.IsNil(s.Put(ctx, nonce)))
+		mr.FastForward(ttl - time.Millisecond)
+		_, err := s.GetAndRemove(ctx)
+		qt.Check(t, qt.IsNil(err), qt.Commentf("ttl %s, just inside", ttl))
+
+		qt.Assert(t, qt.IsNil(s.Put(ctx, nonce)))
+		mr.FastForward(ttl + time.Millisecond)
+		_, err = s.GetAndRemove(ctx)
+		qt.Check(t, qt.ErrorIs(err, exceptions.ErrChallengeNonceNotFound), qt.Commentf("ttl %s, just past", ttl))
+	}
+}

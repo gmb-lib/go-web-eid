@@ -6,7 +6,34 @@ import (
 	"time"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/gmb-lib/go-web-eid/exceptions"
 )
+
+// The store keeps a nonce for exactly the lifetime it was built with: the sweep
+// that runs on Put leaves one that is just that old and drops an older one.
+func TestInMemoryStoreLifetimeBoundary(t *testing.T) {
+	now := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
+
+	for _, ttl := range []time.Duration{90 * time.Second, 20 * time.Minute} {
+		var session string
+		store := NewInMemoryStore(func(context.Context) (string, error) { return session, nil }, ttl)
+		store.now = func() time.Time { return now }
+		store.entries["inside"] = &ChallengeNonce{IssuedAt: now.Add(-ttl)}
+		store.entries["past"] = &ChallengeNonce{IssuedAt: now.Add(-ttl - time.Nanosecond)}
+
+		session = "other"
+		qt.Assert(t, qt.IsNil(store.Put(context.Background(), &ChallengeNonce{IssuedAt: now})))
+
+		session = "inside"
+		_, err := store.GetAndRemove(context.Background())
+		qt.Check(t, qt.IsNil(err), qt.Commentf("ttl %s, just inside", ttl))
+
+		session = "past"
+		_, err = store.GetAndRemove(context.Background())
+		qt.Check(t, qt.ErrorIs(err, exceptions.ErrChallengeNonceNotFound), qt.Commentf("ttl %s, just past", ttl))
+	}
+}
 
 func TestInMemoryStoreSweepsExpired(t *testing.T) {
 	key := func(context.Context) (string, error) { return "s", nil }

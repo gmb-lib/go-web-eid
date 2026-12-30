@@ -7,7 +7,7 @@ uses it.
 ## v0.20.0
 
 **The revocation check accepts fewer answers. A responder that signs with a certificate not made for OCSP signing, or
-that redirects, now fails a sign-in.**
+that redirects, now fails a sign-in. `WithNonceTTL` on the nonce generator's builder is removed.**
 
 ### Changed
 
@@ -23,6 +23,12 @@ that redirects, now fails a sign-in.**
 - **Accepted now, refused before:** an answer with several entries (the one about the certificate is read), an issuer
   that is not self-signed and sends its own certificate, and a named responder that sends its own certificate when
   that certificate was issued by an authority.
+
+### Removed
+
+- **`ChallengeNonceGeneratorBuilder.WithNonceTTL` is gone.** Nothing read the value it set, so your nonces live as long
+  as before. Drop the call and give the lifetime to the store (`NewInMemoryStore`, `redisstore.New`), then check it
+  where you take the nonce out (`ChallengeNonce.Expired`). With the Azugo handler, set `Configuration.NonceTTL`.
 
 ### Fixed
 
