@@ -43,7 +43,7 @@ answers are acted on directly.
   usage, policy, revocation, signature, nonce.
 - **Never fail open.** A revocation check that cannot complete is not a pass. An OCSP responder
   outside the allowlist is not trusted.
-- **`sigVerified` and `identityBound` must never be true on an unproven claim.** A false *true*
+- **`signatureVerified` and `identityBound` must never be true on an unproven claim.** A false *true*
   there is worse than an error, because a caller stops checking.
 - **Wire compatibility is a constraint, not a preference.** The unmodified Web eID client
   components, and the public API of the official Java reference library, are what this code has to

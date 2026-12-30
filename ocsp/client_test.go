@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
-	xocsp "golang.org/x/crypto/ocsp"
 )
 
 func TestGenerateNonceLength(t *testing.T) {
@@ -47,15 +46,18 @@ func TestBuildRequestWithoutNonce(t *testing.T) {
 	qt.Check(t, qt.Equals(len(req.TBSRequest.RequestExtensions), 0))
 }
 
-func TestResponseNonce(t *testing.T) {
-	resp := &xocsp.Response{
-		Extensions: []pkix.Extension{
-			{Id: asn1.ObjectIdentifier{1, 2, 3}, Value: []byte{9}},
-			{Id: oidOCSPNonce, Value: []byte{7, 7}},
-		},
-	}
-	qt.Check(t, qt.DeepEquals(responseNonce(resp), []byte{7, 7}))
+func TestCheckNonce(t *testing.T) {
+	sent := []byte{7, 7}
+	other := pkix.Extension{Id: asn1.ObjectIdentifier{1, 2, 3}, Value: []byte{9}}
+	same := pkix.Extension{Id: oidOCSPNonce, Value: []byte{7, 7}}
+	wrong := pkix.Extension{Id: oidOCSPNonce, Value: []byte{7, 8}}
 
-	empty := &xocsp.Response{}
-	qt.Check(t, qt.IsNil(responseNonce(empty)))
+	// The nonce is picked out among other extensions, in every list.
+	qt.Check(t, qt.IsNil(checkNonce(sent, []pkix.Extension{other, same}, []pkix.Extension{same})))
+	qt.Check(t, qt.ErrorIs(checkNonce(sent, []pkix.Extension{other, wrong}), errNonceMismatch))
+	qt.Check(t, qt.ErrorIs(checkNonce(sent, []pkix.Extension{same}, []pkix.Extension{wrong}), errNonceMismatch))
+	qt.Check(t, qt.ErrorIs(checkNonce(sent, []pkix.Extension{same, wrong}), errNonceMismatch))
+
+	// No nonce at all is accepted.
+	qt.Check(t, qt.IsNil(checkNonce(sent, []pkix.Extension{other}, nil)))
 }

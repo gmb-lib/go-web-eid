@@ -24,8 +24,9 @@ type ChallengeNonceGenerator interface {
 
 // challengeNonceGenerator is the default ChallengeNonceGenerator.
 //
-// Nonce TTL is not held here: expiry is recorded as IssuedAt and enforced by
-// the store / handler using the configured TTL.
+// It holds no lifetime: it records IssuedAt, the store is built with the
+// lifetime it keeps a nonce for, and whoever takes the nonce out checks its age
+// with ChallengeNonce.Expired.
 type challengeNonceGenerator struct {
 	store     ChallengeNonceStore
 	nonceSize int
@@ -53,7 +54,6 @@ func (g *challengeNonceGenerator) GenerateAndStoreNonce(ctx context.Context) (*C
 // the Java ChallengeNonceGeneratorBuilder.
 type ChallengeNonceGeneratorBuilder struct {
 	store     ChallengeNonceStore
-	ttl       time.Duration
 	nonceSize int
 	random    io.Reader
 	now       func() time.Time
@@ -62,7 +62,6 @@ type ChallengeNonceGeneratorBuilder struct {
 // NewChallengeNonceGeneratorBuilder returns a builder with default settings.
 func NewChallengeNonceGeneratorBuilder() *ChallengeNonceGeneratorBuilder {
 	return &ChallengeNonceGeneratorBuilder{
-		ttl:       DefaultNonceTTL,
 		nonceSize: minNonceBytes,
 		random:    rand.Reader,
 		now:       time.Now,
@@ -72,15 +71,6 @@ func NewChallengeNonceGeneratorBuilder() *ChallengeNonceGeneratorBuilder {
 // WithChallengeNonceStore sets the store used to persist nonces (required).
 func (b *ChallengeNonceGeneratorBuilder) WithChallengeNonceStore(store ChallengeNonceStore) *ChallengeNonceGeneratorBuilder {
 	b.store = store
-	return b
-}
-
-// WithNonceTTL sets the nonce lifetime. Expiry is enforced by the store and the
-// login handler using this TTL; the generator only records IssuedAt.
-func (b *ChallengeNonceGeneratorBuilder) WithNonceTTL(ttl time.Duration) *ChallengeNonceGeneratorBuilder {
-	if ttl > 0 {
-		b.ttl = ttl
-	}
 	return b
 }
 
@@ -105,9 +95,6 @@ func (b *ChallengeNonceGeneratorBuilder) WithSecureRandom(r io.Reader) *Challeng
 func (b *ChallengeNonceGeneratorBuilder) Build() (ChallengeNonceGenerator, error) {
 	if b.store == nil {
 		return nil, errStoreNil
-	}
-	if b.ttl <= 0 {
-		b.ttl = DefaultNonceTTL
 	}
 	return &challengeNonceGenerator{
 		store:     b.store,

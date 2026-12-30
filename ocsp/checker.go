@@ -1,9 +1,9 @@
 package ocsp
 
 import (
-	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/asn1"
 	neturl "net/url"
 	"strings"
 	"time"
@@ -81,15 +81,26 @@ func NewChecker(opts Options) *Checker {
 
 // Check verifies that cert (issued by issuer) is not revoked. A nil error means
 // the certificate is good.
+//
+// The answer must be signed by a responder authorised for the issuer, be about
+// this certificate and this issuer, and be fresh. A nonce in the answer must be
+// the one sent. An answer with no nonce at all is accepted, because not every
+// responder returns it; what bounds the replay of such an answer is its age:
+// AllowedResponseTimeSkew plus MaxResponseThisUpdateAge, 17 minutes by default.
 func (c *Checker) Check(ctx context.Context, cert, issuer *x509.Certificate) error {
 	responderURL, responderCert, nonceDisabled, err := c.resolveResponder(cert, issuer)
 	if err != nil {
 		return err
 	}
 
+	// nonce is the extension's value: the DER OCTET STRING of the random bytes.
 	var nonce []byte
 	if !nonceDisabled {
-		nonce, err = generateNonce()
+		random, err := generateNonce()
+		if err != nil {
+			return wrapOCSPError(err)
+		}
+		nonce, err = asn1.Marshal(random)
 		if err != nil {
 			return wrapOCSPError(err)
 		}
@@ -105,14 +116,19 @@ func (c *Checker) Check(ctx context.Context, cert, issuer *x509.Certificate) err
 		return wrapOCSPError(err)
 	}
 
-	resp, err := parseAndVerify(respBytes, issuer, responderCert)
+	resp, err := c.parseAndVerify(respBytes, cert, issuer, responderCert)
+	if err != nil {
+		return wrapOCSPError(err)
+	}
+
+	responseExtensions, err := matchIssuer(resp, issuer)
 	if err != nil {
 		return wrapOCSPError(err)
 	}
 
 	if nonce != nil {
-		if got := responseNonce(resp); got != nil && !bytes.Equal(got, nonce) {
-			return wrapOCSPError(errNonceMismatch)
+		if err := checkNonce(nonce, responseExtensions, resp.Extensions); err != nil {
+			return wrapOCSPError(err)
 		}
 	}
 
@@ -227,15 +243,4 @@ func (c *Checker) checkFreshness(resp *xocsp.Response, now time.Time) error {
 		return wrapOCSPError(errThisUpdateTooOld)
 	}
 	return nil
-}
-
-// parseAndVerify parses an OCSP response and verifies its signature. When a
-// designated responder certificate is supplied it is used for verification;
-// otherwise the issuer is used (covering both issuer-signed and delegated
-// responses embedded in the response).
-func parseAndVerify(respBytes []byte, issuer, responderCert *x509.Certificate) (*xocsp.Response, error) {
-	if responderCert != nil {
-		return xocsp.ParseResponseForCert(respBytes, nil, responderCert)
-	}
-	return xocsp.ParseResponse(respBytes, issuer)
 }

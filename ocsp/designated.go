@@ -12,7 +12,9 @@ type DesignatedServiceConfiguration struct {
 	// URL is the designated responder endpoint.
 	URL string
 	// ResponderCertificate is the certificate used to verify responses, when
-	// the responder is not the issuer itself.
+	// the responder is not the issuer itself. When set, a response must be
+	// signed with this very certificate's key, and a certificate sent in the
+	// response must be equal to it.
 	ResponderCertificate *x509.Certificate
 	// SupportedIssuers are the issuer CA certificates this responder covers.
 	// An empty slice means the responder applies to every issuer.

@@ -3,8 +3,11 @@ package ocsp
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // SHA-1 is the standard OCSP CertID hash, not a security boundary
+	_ "crypto/sha1"   //nolint:gosec // SHA-1 is the standard OCSP CertID hash, not a security boundary
+	_ "crypto/sha256" // a CertID in an answer may name a SHA-2 hash
+	_ "crypto/sha512"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -15,7 +18,6 @@ import (
 	"time"
 
 	"github.com/gmb-lib/go-web-eid/exceptions"
-	xocsp "golang.org/x/crypto/ocsp"
 )
 
 // oidOCSPNonce is the OCSP nonce extension identifier (1.3.6.1.5.5.7.48.1.2).
@@ -33,12 +35,19 @@ type Client interface {
 	Do(ctx context.Context, responderURL string, request []byte, timeout time.Duration) ([]byte, error)
 }
 
-// HTTPClient is the default net/http-based OCSP transport.
+// HTTPClient is the default net/http-based OCSP transport. It does not follow
+// redirects, so a responder address cannot lead the request elsewhere: a 3xx
+// answer is an error.
 type HTTPClient struct {
 	// Transport is the underlying RoundTripper. If nil, http.DefaultTransport
 	// is used.
 	Transport http.RoundTripper
 }
+
+// maxResponseLen caps an answer; real ones, with their certificates, take a few
+// kilobytes. An answer's signature is checked with the key sent in it, and the
+// time that takes grows steeply with the size of the key.
+const maxResponseLen = 32 << 10
 
 // Do implements Client.
 func (c *HTTPClient) Do(ctx context.Context, responderURL string, request []byte, timeout time.Duration) ([]byte, error) {
@@ -59,7 +68,13 @@ func (c *HTTPClient) Do(ctx context.Context, responderURL string, request []byte
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	resp, err := (&http.Client{Transport: transport}).Do(httpReq)
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, err
 	}
@@ -68,10 +83,12 @@ func (c *HTTPClient) Do(ctx context.Context, responderURL string, request []byte
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("OCSP responder returned HTTP %d", resp.StatusCode)
 	}
-	// Cap the response body to a sane size to avoid resource exhaustion.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseLen+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > maxResponseLen {
+		return nil, errResponseTooLarge
 	}
 	return body, nil
 }
@@ -108,23 +125,37 @@ type publicKeyInfo struct {
 	PublicKey asn1.BitString
 }
 
-// buildRequest constructs an OCSP request for cert issued by issuer. When nonce
-// is non-nil it is included as a request extension.
-func buildRequest(cert, issuer *x509.Certificate, nonce []byte) ([]byte, error) {
+// issuerHashes returns the two hashes by which a CertID names an issuer: of its
+// subject name and of its public key.
+func issuerHashes(issuer *x509.Certificate, hash crypto.Hash) (nameHash, keyHash []byte, err error) {
 	var pki publicKeyInfo
 	if _, err := asn1.Unmarshal(issuer.RawSubjectPublicKeyInfo, &pki); err != nil {
-		return nil, fmt.Errorf("parse issuer public key info: %w", err)
+		return nil, nil, fmt.Errorf("parse issuer public key info: %w", err)
 	}
 
-	nameHash := sha1.Sum(issuer.RawSubject)         //nolint:gosec // OCSP CertID
-	keyHash := sha1.Sum(pki.PublicKey.RightAlign()) //nolint:gosec // OCSP CertID
+	h := hash.New()
+	h.Write(issuer.RawSubject)
+	nameHash = h.Sum(nil)
+
+	h.Reset()
+	h.Write(pki.PublicKey.RightAlign())
+	return nameHash, h.Sum(nil), nil
+}
+
+// buildRequest constructs an OCSP request for cert issued by issuer. When nonce
+// is non-nil it is included, as it is, as the value of the nonce extension.
+func buildRequest(cert, issuer *x509.Certificate, nonce []byte) ([]byte, error) {
+	nameHash, keyHash, err := issuerHashes(issuer, crypto.SHA1)
+	if err != nil {
+		return nil, err
+	}
 
 	tbs := tbsRequest{
 		RequestList: []request{{
 			Cert: certID{
 				HashAlgorithm:  pkix.AlgorithmIdentifier{Algorithm: oidSHA1},
-				IssuerNameHash: nameHash[:],
-				IssuerKeyHash:  keyHash[:],
+				IssuerNameHash: nameHash,
+				IssuerKeyHash:  keyHash,
 				SerialNumber:   cert.SerialNumber,
 			},
 		}},
@@ -145,16 +176,6 @@ func generateNonce() ([]byte, error) {
 		return nil, err
 	}
 	return nonce, nil
-}
-
-// responseNonce returns the nonce extension value from an OCSP response, or nil.
-func responseNonce(resp *xocsp.Response) []byte {
-	for _, ext := range resp.Extensions {
-		if ext.Id.Equal(oidOCSPNonce) {
-			return ext.Value
-		}
-	}
-	return nil
 }
 
 // wrapOCSPError converts a low-level OCSP failure into the typed error.

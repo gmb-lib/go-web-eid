@@ -24,7 +24,7 @@ negotiation, digest relay, auth-certificate surfacing). **As of v0.9.0 also
 "verified finalize"** — optional signature-value verification
 (`signing.VerifySignatureValue`) + authentication↔signing **identity binding**
 (`certificate.CheckSameNaturalPerson`, `certificate/policy.go`) + an OCSP
-responder allowlist; `/sign/finalize` returns `sigVerified`/`identityBound` when
+responder allowlist; `/sign/finalize` returns `signatureVerified`/`identityBound` when
 given `digest`+`signingCertificate`. ECDSA signature bytes are still surfaced as
 raw P1363 (no DER re-encoding).
 
@@ -59,7 +59,8 @@ validator, _ := webeid.NewAuthTokenValidatorBuilder().
     Build()                                            // OCSP on, Mobile-ID policies disallowed
 
 // Issue a challenge nonce per request.
-store := webeid.NewInMemoryStore(sessionKeyFunc, 5*time.Minute)
+const nonceTTL = 5 * time.Minute                       // the value of webeid.DefaultNonceTTL
+store := webeid.NewInMemoryStore(sessionKeyFunc, nonceTTL)
 gen, _ := webeid.NewChallengeNonceGeneratorBuilder().
     WithChallengeNonceStore(store).
     Build()
@@ -67,9 +68,23 @@ nonce, _ := gen.GenerateAndStoreNonce(ctx)
 
 // Later, validate the token returned by web-eid.js authenticate().
 token, _ := webeid.Parse(rawTokenJSON)
-stored, _ := store.GetAndRemove(ctx)                   // single-use
+stored, err := store.GetAndRemove(ctx)                 // single-use
+if err != nil {
+    return err                                         // no nonce, or already used
+}
+if stored.Expired(time.Now(), nonceTTL) {
+    return exceptions.ErrChallengeNonceExpired         // github.com/gmb-lib/go-web-eid/exceptions
+}
 cert, err := validator.Validate(ctx, token, stored.Base64EncodedNonce)
 ```
+
+The nonce lifetime belongs to the store and to whoever takes the nonce out of it; the generator
+only records when the nonce was issued. A store is built with the lifetime (the in-memory store
+drops older entries on the next `Put`, the `redisstore` one sets it as the key's expiry), and the
+sign-in code checks `ChallengeNonce.Expired` before it validates the token. In the Azugo
+integration `Configuration.NonceTTL` (`WEBEID_NONCE_TTL`) is used for the default store, for that
+check on `/auth/login` and for the session cookie; a store passed with `WithNonceStore` is built
+with its own. `/auth/validate` checks no age: there the service that issued the challenge does.
 
 The signed datagram is `hash(origin) ‖ hash(challenge)`, hashed again by the
 signature algorithm (the double-hash described in the specification). ECDSA
@@ -96,7 +111,7 @@ option to allow starting on an empty or missing trust source.
 import webeidazugo "github.com/gmb-lib/go-web-eid/azugo"
 
 cfg := &webeidazugo.Configuration{
-    Origin:                "https://example.org",
+    Origins:               []string{"https://example.org"},
     TrustedCACertsPath:    "/etc/webeid/cacerts",
     NonceTTL:              5 * time.Minute,
     OCSPEnabled:           true,
@@ -121,8 +136,9 @@ holder with `webeidazugo.SubjectFromContext(ctx)`. The holder is not made the re
 user, so the national identity code never lands in the request's log lines.
 
 Each route runs behind the `EnsureSession` pre-auth cookie middleware (HttpOnly,
-Secure, SameSite=Strict). Enable CSRF protection on the `POST` routes in your
-application.
+Secure, SameSite=Strict). The cookie lasts as long as a challenge; `/auth/challenge` sets it again,
+with the same session, each time it gives one out, and no other route renews it. Enable CSRF
+protection on the `POST` routes in your application.
 
 ## Configuration (environment variables)
 
@@ -144,6 +160,14 @@ application.
   checked with OCSP; the `unverifiedCertificate` is never trusted before validation.
 - Standard-library crypto only; no cgo.
 - HTTPS-only origin; the extension also enforces this client-side.
+
+An OCSP answer is accepted only when it is about the certificate asked for (serial number and
+issuer), is fresh, and is signed by the issuer or by a certificate the issuer signed for OCSP
+signing (extended key usage `OCSPSigning`) that is valid now. A designated service with a named
+`ResponderCertificate` must sign with that very certificate. A nonce in the answer must be the one
+sent. An answer with no nonce at all is accepted, because not every responder returns it; what
+bounds its replay is its age: `AllowedResponseTimeSkew` plus `MaxResponseThisUpdateAge`, 17 minutes
+by default. The default transport does not follow redirects.
 
 ## Contributing
 
